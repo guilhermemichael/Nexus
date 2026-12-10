@@ -1,18 +1,19 @@
-# KNOWN-LIMITATIONS — Limitações Técnicas Reais da v0.1
+# KNOWN-LIMITATIONS — Limitações Técnicas Reais (v0.2 ASCENSION)
 
-1. **Câmera Monocular ≠ Profundidade 3D Absoluta:**
-   - A manipulação da v0.1 opera sobre um **plano canônico de manipulação** (`nexus-interaction-plane`) com pseudo-Z derivado da escala anatômica da palma (`palmScaleAspectCorrected`).
-   - Movimentos muito rápidos no eixo de profundidade ou mudanças bruscas na distância câmera-usuário podem requerer recalibração de `referencePalmScale`.
+1. **Câmera Monocular ≠ Reconstrução 3D Métrica Absoluta:**
+   - O `CoordinateMapper` projeta o espaço canônico `[-1, 1]` sobre planos explícitos de manipulação (perpendiculares à câmera ou ancorados ao objeto) com pseudo-profundidade derivada da escala da palma e limitada a `±1.8 m` virtuais. Não representa rastreamento espacial métrico infravermelho/stereo.
 
-2. **Dependência de Rede para Assets WASM/Modelo na Configuração Padrão:**
-   - Por padrão, `VisionWorkerClient` carrega os binários WASM do jsDelivr (`@mediapipe/tasks-vision@0.10.18`) e o modelo `hand_landmarker.task` do Google Storage.
-   - Para operação 100% offline/air-gapped, copie os arquivos `wasm/*` e `hand_landmarker.task` para `public/models/` e aponte `wasmBaseUrl` e `handModelUrl` para rotas locais.
+2. **Validação com Webcam Física Ainda Pendente:**
+   - Todos os testes automatizados (`20/20`) e verificações no navegador (`Test Playback` e controles convencionais) foram executados com sucesso, mas a validação com câmera física real no hardware de referência (Intel i5-1335U / Iris Xe / 8 GB RAM) permanece pendente de execução humana. Métricas de `Test Playback` nunca substituem benchmarks do MediaPipe ao vivo.
 
-3. **Classificação de Lateralidade em Cruzamento de Mãos:**
-   - Em cruzamentos rápidos ou oclusão parcial, o classificador de lateralidade do MediaPipe pode oscilar. O desempate por eixo X impede perda silenciosa de canal, mas em cruzamento extremo (mão direita fisicamente à esquerda da mão esquerda) o rótulo temporário pode divergir da mão anatômica até a separação.
+3. **Tamanho do Bundle Inicial (`~5.29 MB` / `1.90 MB` gzip):**
+   - `@dimforge/rapier3d-compat` embute o binário WASM em base64 no JS para compatibilidade zero-config no Vite. Em iteração futura, recomenda-se `React.lazy()` / `manualChunks` para carregar Three.js + Rapier apenas ao abrir módulos 3D.
 
-4. **Escopo Deliberado da v0.1:**
-   - Pose (Motion Capture), Face Mesh/Blendshapes, Eye Tracking, Object Detection, Ambiente 3D (Three.js + Rapier) e AI Director (Gemini) possuem contratos e espaços arquiteturais prontos, mas estão explicitamente marcados como `planned` na interface.
+4. **Orbital System — Simulação Estilizada vs. Aproximação Simplética:**
+   - O modo padrão (`stylized-procedural`) é uma visualização procedural inspirada em órbitas elípticas; o modo `nbody-approximation` usa integração simplética de atração central simplificada (sem colisões gravitacionais mútuas entre planetas ou constantes astronômicas reais). Ambos os modos são rotulados explicitamente na interface.
 
-5. **Ambiente de Geração do Pacote:**
-   - Este arquivo `.zip` foi montado e verificado estaticamente sem execução de `npm install`, `tsc`, `vitest` ou navegador real no ambiente gerador. Benchmarks no hardware de referência (i5-1335U / Iris Xe / 8 GB RAM) devem ser coletados localmente após `npm run dev`.
+5. **Dependência de Rede para Assets MediaPipe na Configuração Padrão:**
+   - `VisionWorkerClient` carrega os arquivos WASM (`@mediapipe/tasks-vision@0.10.18`) do jsDelivr e o modelo `hand_landmarker.task` do Google Storage. Para operação 100% offline, hospede esses arquivos em `public/models/`.
+
+6. **Escopo Deliberado da v0.2:**
+   - AI Director (integração externa com Gemini), Body Tracking (`PoseLandmarker`), Face Mesh/Blendshapes, Eye Tracking, Object Detection e demais módulos futuros continuam explicitamente rotulados como `PLANEJADO` no `ExperienceLauncher`.

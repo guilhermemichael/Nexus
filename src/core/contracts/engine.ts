@@ -377,10 +377,14 @@ export interface FrameFunnelMetrics {
   readonly valid: number;
 }
 
+export type TelemetrySource = 'live-webcam' | 'test-playback' | 'none';
+
 export interface TelemetrySnapshot {
   readonly timestampEpochMs: number;
+  readonly telemetrySource: TelemetrySource;
   readonly renderFps: number | null;
   readonly frameTimeMs: number | null;
+  readonly physicsStepTimeMs: number | null;
   readonly inferenceFps: number | null;
   readonly inferenceTimeMs: number | null;
   readonly internalProcessingLatencyMs: number | null;
@@ -403,6 +407,8 @@ export interface TelemetrySnapshot {
 
 export interface TelemetryEngine {
   recordRenderTick(frameTimeMs: number, nowEpochMs?: number): void;
+  recordPhysicsStep(stepTimeMs: number, nowEpochMs?: number): void;
+  setTelemetrySource(source: TelemetrySource): void;
   recordFrameCaptured(): void;
   recordFrameSubmitted(): void;
   recordFrameDroppedByScheduler(): void;
