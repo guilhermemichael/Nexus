@@ -32,16 +32,26 @@ function post(msg: VisionWorkerOutboundMessage, transfer?: Transferable[]): void
   }
 }
 
+const ALLOWED_WASM_LOADER_PATH =
+  /^\/mediapipe\/\d+\.\d+\.\d+\/wasm\/vision_wasm(?:_nosimd)?_internal\.js$/;
+
 /**
  * Pré-carrega o script clássico do Emscripten (`vision_wasm_internal.js` / `vision_wasm_nosimd_internal.js`)
- * dentro de um Module Worker (`type: 'module'`) sem usar `importScripts()`, que é proibido por especificação
- * em Module Workers no Chromium e causava a falha silenciosa de inicialização do MediaPipe.
+ * dentro de um Module Worker (`type: 'module'`) sem usar `importScripts()`.
+ * Restrito estritamente a assets estáticos versionados na mesma origem (allowlist).
  */
 async function ensureModuleFactoryLoaded(wasmLoaderPath: string): Promise<void> {
   const g = globalThis as unknown as { ModuleFactory?: unknown };
   if (typeof g.ModuleFactory === 'function') return;
 
-  const resp = await fetch(wasmLoaderPath, { credentials: 'same-origin' });
+  const parsed = new URL(wasmLoaderPath, self.location.origin);
+  if (parsed.origin !== self.location.origin || !ALLOWED_WASM_LOADER_PATH.test(parsed.pathname)) {
+    throw new Error(
+      `Origem ou caminho não autorizado para loader WASM: ${parsed.href}`
+    );
+  }
+
+  const resp = await fetch(parsed.href, { credentials: 'same-origin' });
   if (!resp.ok) {
     throw new Error(`HTTP ${resp.status} ao carregar WASM loader (${wasmLoaderPath}).`);
   }

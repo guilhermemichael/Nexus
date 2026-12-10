@@ -18,12 +18,17 @@ import {
   LiveDiagnosticsEngine,
   type LiveDiagnosticsSnapshot,
 } from '@core/diagnostics/LiveDiagnostics';
+import {
+  SensorRuntimeRegistry,
+  type SensorRuntimeDescriptor,
+} from '@core/perception/SensorRuntimeRegistry';
 import { sharedClock } from '@core/time/Clock';
 import type {
   NexusFrame,
   PerformancePresetId,
   SensorStatusSnapshot,
 } from '@core/contracts';
+import type { PlaygroundExperienceId } from '../modules/physics-playground/contracts';
 import type { PhysicsPlaygroundModule } from '../modules/physics-playground/PhysicsPlaygroundModule';
 
 export type AppScreenId = 'launcher' | 'physics-playground' | 'perception-lab';
@@ -69,6 +74,7 @@ export class NexusSessionController {
   readonly playback: TestPlaybackProvider;
   readonly calibration: HumanCalibrationManager;
   readonly diagnostics: LiveDiagnosticsEngine;
+  readonly sensorMatrix: SensorRuntimeRegistry;
 
   playgroundModule: PhysicsPlaygroundModule | null = null;
   latestFrame: NexusFrame | null = null;
@@ -95,6 +101,7 @@ export class NexusSessionController {
     this.playback = new TestPlaybackProvider();
     this.calibration = new HumanCalibrationManager();
     this.diagnostics = new LiveDiagnosticsEngine();
+    this.sensorMatrix = new SensorRuntimeRegistry();
 
     this.calibration.applyToEngines(this.fusion, this.interaction.recognizer);
     this.core.attachFusionEngine(this.fusion);
@@ -203,6 +210,21 @@ export class NexusSessionController {
 
   getWorkerDiagnostics(): WorkerDiagnosticsSnapshot {
     return this.worker.getDiagnostics();
+  }
+
+  getSensorMatrix(): readonly SensorRuntimeDescriptor[] {
+    return this.sensorMatrix.buildMatrix({
+      telemetry: this.core.telemetry.getSnapshot(),
+      workerDiag: this.worker.getDiagnostics(),
+      cameraActive: this.core.sensors.getStatus().cameraActive,
+      isTestPlayback: this.testPlaybackActive,
+    });
+  }
+
+  async openSpatialExperience(expId: PlaygroundExperienceId): Promise<void> {
+    await this.activateScreen('physics-playground');
+    await this.playgroundModule?.switchExperience(expId);
+    this.notify();
   }
 
   getLiveDiagnostics(): LiveDiagnosticsSnapshot {

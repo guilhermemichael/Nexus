@@ -32,6 +32,11 @@ import { ParticleFieldExperience } from './experiences/ParticleFieldExperience';
 import { EnergySphereExperience } from './experiences/EnergySphereExperience';
 import { GravityLaboratoryExperience } from './experiences/GravityLaboratoryExperience';
 import { OrbitalSystemExperience } from './experiences/OrbitalSystemExperience';
+import { TelekinesisExperience } from './experiences/TelekinesisExperience';
+import {
+  GenesisFieldExperience,
+  type GenesisPowerId,
+} from './experiences/GenesisFieldExperience';
 
 export class PhysicsPlaygroundModule implements ExperiencePlugin {
   readonly id = 'physics-playground';
@@ -57,6 +62,8 @@ export class PhysicsPlaygroundModule implements ExperiencePlugin {
   readonly raycaster: RaycastingService;
   readonly transform: TransformController;
 
+  readonly telekinesis = new TelekinesisExperience();
+  readonly genesisField = new GenesisFieldExperience();
   readonly objectManipulation = new ObjectManipulationExperience();
   readonly particleField = new ParticleFieldExperience();
   readonly energySphere = new EnergySphereExperience();
@@ -128,6 +135,8 @@ export class PhysicsPlaygroundModule implements ExperiencePlugin {
 
     if (!this.experiences) {
       const controller = new ExperienceController(ctx);
+      controller.registry.register(this.telekinesis);
+      controller.registry.register(this.genesisField);
       controller.registry.register(this.objectManipulation);
       controller.registry.register(this.particleField);
       controller.registry.register(this.energySphere);
@@ -208,9 +217,9 @@ export class PhysicsPlaygroundModule implements ExperiencePlugin {
     await this.experiences?.switchTo(id);
   }
 
-  triggerEnergySphereState(action: 'charge' | 'compress' | 'expand' | 'launch' | 'dissipate'): void {
-    if (!this.core) return;
-    this.energySphere.triggerManualState(action, {
+  private buildContext(): SpatialEngineContext | null {
+    if (!this.core) return null;
+    return {
       core: this.core,
       sceneManager: this.sceneManager,
       physics: this.physics,
@@ -222,7 +231,30 @@ export class PhysicsPlaygroundModule implements ExperiencePlugin {
       mapper: this.mapper,
       resources: this.resources,
       audio: this.audio,
-    });
+    };
+  }
+
+  triggerTelekinesisPulse(polarity: 'repel' | 'attract'): void {
+    const ctx = this.buildContext();
+    if (!ctx) return;
+    this.telekinesis.triggerForcePulse({ x: 0, y: 2.3, z: 0 }, polarity, ctx);
+  }
+
+  setGenesisPower(power: GenesisPowerId): void {
+    const ctx = this.buildContext();
+    this.genesisField.setActivePower(power, ctx ?? undefined);
+  }
+
+  triggerGenesisPowerAction(): void {
+    const ctx = this.buildContext();
+    if (!ctx) return;
+    this.genesisField.triggerPowerAction(ctx);
+  }
+
+  triggerEnergySphereState(action: 'charge' | 'compress' | 'expand' | 'launch' | 'dissipate'): void {
+    const ctx = this.buildContext();
+    if (!ctx) return;
+    this.energySphere.triggerManualState(action, ctx);
   }
 
   onFrame(frame: NexusFrame): void {

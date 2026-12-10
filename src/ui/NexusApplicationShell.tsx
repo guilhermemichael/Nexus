@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { PerformancePresetId } from '@core/contracts';
+import type { PlaygroundExperienceId } from '../modules/physics-playground/contracts';
 import {
   NexusSessionController,
   type AppScreenId,
@@ -52,6 +53,18 @@ export const NexusApplicationShell: React.FC = () => {
     }
   };
 
+  const handleLaunchExperience = async (expId: PlaygroundExperienceId) => {
+    if (!session) return;
+    setImmersive(false);
+    if (!session.playgroundModule) setLoading3D(true);
+    try {
+      await session.openSpatialExperience(expId);
+      setScreen('physics-playground');
+    } finally {
+      setLoading3D(false);
+    }
+  };
+
   const sensorStatus = session?.getSensorStatus() ?? null;
   const profile = session?.core.getPerformanceProfile() ?? null;
   const sourceBadge = session?.testPlaybackActive
@@ -86,7 +99,7 @@ export const NexusApplicationShell: React.FC = () => {
             >
               <span style={{ color: 'var(--nexus-cyan)' }}>◈</span>
               <span>NEXUS</span>
-              <span className="nexus-pill live">VERITAS v0.3</span>
+              <span className="nexus-pill live">TRANSCENDENCE 01</span>
             </div>
 
             <nav className="nexus-nav">
@@ -159,7 +172,10 @@ export const NexusApplicationShell: React.FC = () => {
       )}
 
       {session && screen === 'launcher' && (
-        <ExperienceLauncher onLaunch={(target) => void handleNavigate(target)} />
+        <ExperienceLauncher
+          onLaunch={(target) => void handleNavigate(target)}
+          onLaunchExperience={(expId) => void handleLaunchExperience(expId)}
+        />
       )}
 
       {session && screen === 'perception-lab' && <NexusPerceptionLab session={session} />}

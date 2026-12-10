@@ -13,6 +13,8 @@ import type { ResourceManager } from '../../spatial/resources/ResourceManager';
 import type { SpatialAudioEngine } from '../../spatial/audio/SpatialAudioEngine';
 
 export type PlaygroundExperienceId =
+  | 'telekinesis'
+  | 'genesis-field'
   | 'object-manipulation'
   | 'particle-field'
   | 'energy-sphere'

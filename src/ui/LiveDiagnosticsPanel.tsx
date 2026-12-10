@@ -372,6 +372,38 @@ export const LiveDiagnosticsPanel: React.FC<LiveDiagnosticsPanelProps> = ({
           Restaurar Calibração Padrão
         </button>
       </div>
+
+      {/* NEXUS SENSOR MATRIX (Perception Engine 2.0) */}
+      <div className="nexus-section">
+        <div className="nexus-section-title">NEXUS Sensor Matrix (Multimodal)</div>
+        <div className="nexus-pipeline-list">
+          {session.getSensorMatrix().map((row) => (
+            <div className="nexus-pipeline-row" key={row.modality}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <span className="nexus-mono" style={{ color: 'var(--nexus-ice)', fontWeight: 600 }}>
+                  {row.label}
+                </span>
+                <span className="nexus-mono" style={{ color: 'var(--nexus-muted)', fontSize: 10 }}>
+                  {row.modelName} • {row.targetPhase}
+                  {row.frequencyHz !== null ? ` • ${row.frequencyHz}Hz` : ''}
+                  {row.delegate ? ` (${row.delegate})` : ''}
+                </span>
+              </div>
+              <span
+                className={`nexus-pill ${
+                  row.state === 'producing' || row.state === 'active'
+                    ? 'stage-processing'
+                    : row.state === 'error'
+                      ? 'stage-error'
+                      : 'stage-offline'
+                }`}
+              >
+                {row.state.toUpperCase()}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 };

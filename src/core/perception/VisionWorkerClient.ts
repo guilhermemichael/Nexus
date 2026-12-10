@@ -10,9 +10,9 @@ import { sharedClock } from '../time/Clock';
 /** Mantida em paridade estrita com package.json ("@mediapipe/tasks-vision"). Validar via npm run check:wasm. */
 export const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.18';
 
-/** Assets hospedados na mesma origem (public/mediapipe/) para funcionamento confiável em localhost e Vercel HTTPS. */
-export const DEFAULT_MEDIAPIPE_WASM_URL = '/mediapipe/wasm';
-export const DEFAULT_HAND_MODEL_URL = '/mediapipe/models/hand_landmarker.task';
+/** Assets versionados na mesma origem (public/mediapipe/<versão>/) para cache imutável seguro em localhost e Vercel HTTPS. */
+export const DEFAULT_MEDIAPIPE_WASM_URL = `/mediapipe/${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`;
+export const DEFAULT_HAND_MODEL_URL = `/mediapipe/${MEDIAPIPE_TASKS_VISION_VERSION}/models/hand_landmarker.task`;
 
 export interface WorkerDiagnosticsSnapshot {
   readonly state: WorkerLifecycleState;

@@ -15,12 +15,16 @@ import type { PlaygroundExperienceId } from '../modules/physics-playground/contr
 import type { PhysicsPlaygroundModule } from '../modules/physics-playground/PhysicsPlaygroundModule';
 import type { HandForcePolarity } from '../modules/physics-playground/experiences/GravityLaboratoryExperience';
 import type { OrbitalSimulationMode } from '../modules/physics-playground/experiences/OrbitalSystemExperience';
+import type { TelekinesisMode } from '../modules/physics-playground/experiences/TelekinesisExperience';
+import type { GenesisPowerId } from '../modules/physics-playground/experiences/GenesisFieldExperience';
 
 export const EXPERIENCE_META: readonly {
   id: PlaygroundExperienceId;
   label: string;
   tag: string;
 }[] = [
+  { id: 'telekinesis', label: 'NEXUS Telekinesis', tag: 'POWER I' },
+  { id: 'genesis-field', label: 'NEXUS Genesis Field', tag: 'POWER II' },
   { id: 'object-manipulation', label: 'Object Manipulation', tag: 'RAPIER' },
   { id: 'particle-field', label: 'Particle Field', tag: 'GLSL' },
   { id: 'energy-sphere', label: 'Energy Sphere', tag: '9 STATES' },
@@ -33,7 +37,7 @@ export const ExperienceSelector: React.FC<{
   onSelect: (id: PlaygroundExperienceId) => void;
 }> = ({ activeId, onSelect }) => (
   <div className="nexus-section">
-    <div className="nexus-section-title">Experiências (5)</div>
+    <div className="nexus-section-title">Experiências &amp; Poderes ({EXPERIENCE_META.length})</div>
     {EXPERIENCE_META.map((exp) => (
       <button
         key={exp.id}
@@ -286,6 +290,91 @@ export const PhysicsInspector: React.FC<{
           ))}
         </div>
       </div>
+
+      {activeExperienceId === 'telekinesis' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+          <div className="nexus-kv">
+            <span>Modo Telecinético</span>
+            <strong style={{ color: 'var(--nexus-cyan)' }}>
+              {module.telekinesis.getMode().toUpperCase()}
+            </strong>
+          </div>
+          <div className="nexus-btn-row">
+            {(
+              [
+                ['precision-grab', 'Precision Grab'],
+                ['multi-suspend', 'Levitar Todos'],
+                ['orbital-ring', 'Órbita Manual'],
+                ['force-wave', 'Force Wave'],
+              ] as [TelekinesisMode, string][]
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                className={`nexus-btn ${module.telekinesis.getMode() === m ? 'active' : ''}`}
+                onClick={() => module.telekinesis.setMode(m)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="nexus-btn-row">
+            <button
+              className="nexus-btn primary"
+              onClick={() => module.triggerTelekinesisPulse('repel')}
+            >
+              Onda de Repulsão
+            </button>
+            <button
+              className="nexus-btn"
+              onClick={() => module.triggerTelekinesisPulse('attract')}
+            >
+              Atração Central
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeExperienceId === 'genesis-field' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
+          <div className="nexus-kv">
+            <span>Poder Ativo</span>
+            <strong style={{ color: 'var(--nexus-cyan)' }}>
+              {module.genesisField.getActivePower().toUpperCase()}
+            </strong>
+          </div>
+          <div className="nexus-kv">
+            <span>Estado</span>
+            <strong>{String(module.genesisField.getMetrics().powerState)}</strong>
+          </div>
+          <div className="nexus-btn-row">
+            {(
+              [
+                ['energy-core', 'Energy Core'],
+                ['energy-beam', 'Energy Beam'],
+                ['force-pulse', 'Force Pulse'],
+                ['gravity-well', 'Gravity Well'],
+                ['energy-shield', 'Energy Shield'],
+                ['spatial-portal', 'Spatial Portal'],
+                ['lightning-field', 'Lightning'],
+              ] as [GenesisPowerId, string][]
+            ).map(([p, label]) => (
+              <button
+                key={p}
+                className={`nexus-btn ${module.genesisField.getActivePower() === p ? 'active' : ''}`}
+                onClick={() => module.setGenesisPower(p)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <button
+            className="nexus-btn primary"
+            onClick={() => module.triggerGenesisPowerAction()}
+          >
+            Disparar Pulso / Ação do Poder
+          </button>
+        </div>
+      )}
 
       {activeExperienceId === 'gravity-laboratory' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
