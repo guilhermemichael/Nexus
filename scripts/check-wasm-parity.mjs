@@ -19,4 +19,29 @@ if (!depVersion || !wasmVersion || depVersion !== wasmVersion) {
   process.exit(1);
 }
 
-console.log(`[NEXUS] Paridade JS/WASM verificada: @mediapipe/tasks-vision@${depVersion}`);
+const srcWasm = path.join(root, 'node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm');
+const pubWasm = path.join(root, 'public/mediapipe/wasm/vision_wasm_internal.wasm');
+const pubModel = path.join(root, 'public/mediapipe/models/hand_landmarker.task');
+
+if (!fs.existsSync(pubWasm)) {
+  console.error('[NEXUS] public/mediapipe/wasm/vision_wasm_internal.wasm ausente. Execute npm run sync:mediapipe.');
+  process.exit(1);
+}
+
+if (fs.existsSync(srcWasm)) {
+  const srcSize = fs.statSync(srcWasm).size;
+  const pubSize = fs.statSync(pubWasm).size;
+  if (srcSize !== pubSize) {
+    console.error(`[NEXUS] Tamanho divergente do WASM local (${pubSize}) vs node_modules (${srcSize}).`);
+    process.exit(1);
+  }
+}
+
+if (!fs.existsSync(pubModel) || fs.statSync(pubModel).size < 1_000_000) {
+  console.error('[NEXUS] Modelo local public/mediapipe/models/hand_landmarker.task ausente ou corrompido.');
+  process.exit(1);
+}
+
+console.log(
+  `[NEXUS] Paridade JS/WASM e modelo local verificados: @mediapipe/tasks-vision@${depVersion} (WASM + hand_landmarker.task OK)`
+);

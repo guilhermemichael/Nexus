@@ -1,18 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { PerformancePresetId } from '@core/contracts';
 import {
   NexusSessionController,
   type AppScreenId,
 } from './NexusSessionController';
 import { ExperienceLauncher } from './ExperienceLauncher';
-import { PhysicsPlaygroundView } from './PhysicsPlaygroundView';
 import { NexusPerceptionLab } from './NexusPerceptionLab';
+
+// Lazy loading da camada 3D (Three.js + Rapier WASM): Perception Lab não baixa o bundle espacial 3D
+const LazyPhysicsPlaygroundView = lazy(() =>
+  import('./PhysicsPlaygroundView').then((m) => ({ default: m.PhysicsPlaygroundView }))
+);
 
 export const NexusApplicationShell: React.FC = () => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [session, setSession] = useState<NexusSessionController | null>(null);
-  const [screen, setScreen] = useState<AppScreenId>('physics-playground');
+  // Abre por padrão no Perception Lab (com Live Diagnostics) para validação real de percepção sem carregar 3D
+  const [screen, setScreen] = useState<AppScreenId>('perception-lab');
   const [immersive, setImmersive] = useState(false);
+  const [loading3D, setLoading3D] = useState(false);
   const [, setVersion] = useState(0);
 
   useEffect(() => {
@@ -21,8 +27,8 @@ export const NexusApplicationShell: React.FC = () => {
     const unsub = ctrl.subscribe(() => setVersion((v) => v + 1));
     setSession(ctrl);
 
-    void ctrl.activateScreen('physics-playground').catch(() => {
-      // Ignora rejeição benigna caso StrictMode descarte a primeira instância durante ativação assíncrona
+    void ctrl.activateScreen('perception-lab').catch(() => {
+      // Ignora rejeição benigna em StrictMode
     });
 
     return () => {
@@ -35,12 +41,24 @@ export const NexusApplicationShell: React.FC = () => {
   const handleNavigate = async (next: AppScreenId) => {
     if (!session) return;
     setImmersive(false);
-    await session.activateScreen(next);
-    setScreen(next);
+    if (next === 'physics-playground' && !session.playgroundModule) {
+      setLoading3D(true);
+    }
+    try {
+      await session.activateScreen(next);
+      setScreen(next);
+    } finally {
+      setLoading3D(false);
+    }
   };
 
   const sensorStatus = session?.getSensorStatus() ?? null;
   const profile = session?.core.getPerformanceProfile() ?? null;
+  const sourceBadge = session?.testPlaybackActive
+    ? 'TEST PLAYBACK'
+    : sensorStatus?.cameraActive || sensorStatus?.cameraPhase === 'initializing'
+      ? 'LIVE WEBCAM'
+      : 'NO ACTIVE SOURCE';
 
   return (
     <div className={`nexus-shell ${immersive ? 'immersive-shell' : ''}`}>
@@ -60,7 +78,7 @@ export const NexusApplicationShell: React.FC = () => {
 
       {!immersive && (
         <header className="nexus-topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div
               className="nexus-brand"
               style={{ cursor: 'pointer' }}
@@ -68,15 +86,15 @@ export const NexusApplicationShell: React.FC = () => {
             >
               <span style={{ color: 'var(--nexus-cyan)' }}>◈</span>
               <span>NEXUS</span>
-              <span className="nexus-pill live">ASCENSION v0.2</span>
+              <span className="nexus-pill live">VERITAS v0.3</span>
             </div>
 
             <nav className="nexus-nav">
               <button
-                className={`nexus-btn ${screen === 'launcher' ? 'active' : ''}`}
-                onClick={() => void handleNavigate('launcher')}
+                className={`nexus-btn ${screen === 'perception-lab' ? 'active' : ''}`}
+                onClick={() => void handleNavigate('perception-lab')}
               >
-                Launcher
+                Perception Lab
               </button>
               <button
                 className={`nexus-btn ${screen === 'physics-playground' ? 'active' : ''}`}
@@ -85,16 +103,29 @@ export const NexusApplicationShell: React.FC = () => {
                 Physics Playground 3D
               </button>
               <button
-                className={`nexus-btn ${screen === 'perception-lab' ? 'active' : ''}`}
-                onClick={() => void handleNavigate('perception-lab')}
+                className={`nexus-btn ${screen === 'launcher' ? 'active' : ''}`}
+                onClick={() => void handleNavigate('launcher')}
               >
-                Perception Lab
+                Launcher
               </button>
             </nav>
           </div>
 
-          <div className="nexus-mono nexus-status-line">
-            {session?.statusMessage ?? 'Inicializando NEXUS Engine...'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <span
+              className={`nexus-pill ${
+                sourceBadge === 'LIVE WEBCAM'
+                  ? 'stage-processing'
+                  : sourceBadge === 'TEST PLAYBACK'
+                    ? 'stage-init'
+                    : 'stage-offline'
+              }`}
+            >
+              {sourceBadge}
+            </span>
+            <div className="nexus-mono nexus-status-line">
+              {session?.statusMessage ?? 'Inicializando NEXUS Engine...'}
+            </div>
           </div>
 
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -131,15 +162,29 @@ export const NexusApplicationShell: React.FC = () => {
         <ExperienceLauncher onLaunch={(target) => void handleNavigate(target)} />
       )}
 
-      {session && screen === 'physics-playground' && (
-        <PhysicsPlaygroundView
-          session={session}
-          immersive={immersive}
-          onSetImmersive={setImmersive}
-        />
-      )}
-
       {session && screen === 'perception-lab' && <NexusPerceptionLab session={session} />}
+
+      {session && screen === 'physics-playground' && (
+        <Suspense
+          fallback={
+            <div className="nexus-loading-3d nexus-mono">
+              Carregando Spatial Engine 3D (Three.js + Rapier WASM)...
+            </div>
+          }
+        >
+          {loading3D || !session.playgroundModule ? (
+            <div className="nexus-loading-3d nexus-mono">
+              Inicializando Rapier WASM e cena 3D...
+            </div>
+          ) : (
+            <LazyPhysicsPlaygroundView
+              session={session}
+              immersive={immersive}
+              onSetImmersive={setImmersive}
+            />
+          )}
+        </Suspense>
+      )}
     </div>
   );
 };

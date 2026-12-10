@@ -30,7 +30,7 @@ export const PhysicsPlaygroundView: React.FC<PhysicsPlaygroundViewProps> = ({
   immersive,
   onSetImmersive,
 }) => {
-  const module = session.playgroundModule;
+  const module = session.playgroundModule!;
 
   const [activeExpId, setActiveExpId] = useState<PlaygroundExperienceId>('object-manipulation');
   const [inspectorOpen, setInspectorOpen] = useState(true);

@@ -398,3 +398,75 @@ body,
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* Live Diagnostics & 9-Stage Pipeline */
+.nexus-pipeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nexus-pipeline-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 4px;
+  background: rgba(21, 27, 38, 0.55);
+  border: 1px solid rgba(232, 244, 255, 0.06);
+}
+
+.nexus-error-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 6px;
+  background: rgba(244, 63, 94, 0.14);
+  border: 1px solid #f43f5e;
+}
+
+.nexus-loading-3d {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--nexus-cyan);
+  background: var(--nexus-obsidian);
+}
+
+.stage-processing {
+  border-color: var(--nexus-cyan);
+  color: var(--nexus-cyan);
+  background: rgba(0, 229, 255, 0.12);
+}
+
+.stage-ready {
+  border-color: #34d399;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.stage-init {
+  border-color: var(--nexus-violet);
+  color: #c4b5fd;
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.stage-warn {
+  border-color: #f59e0b;
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.stage-error {
+  border-color: #f43f5e;
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.18);
+}
+
+.stage-offline {
+  border-color: rgba(232, 244, 255, 0.18);
+  color: var(--nexus-muted);
+}

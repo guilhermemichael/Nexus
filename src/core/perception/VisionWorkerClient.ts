@@ -5,25 +5,63 @@ import type {
   VisionWorkerOutboundMessage,
   WorkerLifecycleState,
 } from '../contracts';
+import { sharedClock } from '../time/Clock';
 
 /** Mantida em paridade estrita com package.json ("@mediapipe/tasks-vision"). Validar via npm run check:wasm. */
 export const MEDIAPIPE_TASKS_VISION_VERSION = '0.10.18';
 
-export const DEFAULT_MEDIAPIPE_WASM_URL =
-  `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_TASKS_VISION_VERSION}/wasm`;
+/** Assets hospedados na mesma origem (public/mediapipe/) para funcionamento confiável em localhost e Vercel HTTPS. */
+export const DEFAULT_MEDIAPIPE_WASM_URL = '/mediapipe/wasm';
+export const DEFAULT_HAND_MODEL_URL = '/mediapipe/models/hand_landmarker.task';
 
-export const DEFAULT_HAND_MODEL_URL =
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+export interface WorkerDiagnosticsSnapshot {
+  readonly state: WorkerLifecycleState;
+  readonly generation: number;
+  readonly runtimeVersion: string;
+  readonly wasmUrl: string | null;
+  readonly modelUrl: string | null;
+  readonly delegateRequested: 'GPU' | 'CPU' | null;
+  readonly delegateUsed: 'GPU' | 'CPU' | null;
+  readonly framesReceived: number;
+  readonly framesProcessed: number;
+  readonly framesDropped: number;
+  readonly lastInferenceEpochMs: number | null;
+  readonly lastStatusDetail: string | null;
+  readonly lastError: string | null;
+  readonly lastErrorEpochMs: number | null;
+}
+
+function resolveAssetUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) return url;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return new URL(url, window.location.origin).href;
+  }
+  return url;
+}
 
 export class VisionWorkerClient implements IVisionWorker {
   private worker: Worker | null = null;
   private _state: WorkerLifecycleState = 'idle';
+  private _delegateRequested: 'GPU' | 'CPU' | null = null;
   private _delegateUsed: 'GPU' | 'CPU' | null = null;
+  private _generation = 0;
   private inFlight = false;
+
+  private wasmUrl: string | null = null;
+  private modelUrl: string | null = null;
+  private framesReceived = 0;
+  private framesProcessed = 0;
+  private framesDropped = 0;
+  private lastInferenceEpochMs: number | null = null;
+  private lastStatusDetail: string | null = null;
+  private lastError: string | null = null;
+  private lastErrorEpochMs: number | null = null;
 
   private readonly resultListeners = new Set<(result: RawPerceptionResult) => void>();
   private readonly statusListeners = new Set<(state: WorkerLifecycleState, detail?: string) => void>();
   private readonly errorListeners = new Set<(error: { message: string; recoverable: boolean }) => void>();
+
+  constructor(private readonly initTimeoutMs = 20000) {}
 
   get state(): WorkerLifecycleState {
     return this._state;
@@ -37,6 +75,25 @@ export class VisionWorkerClient implements IVisionWorker {
     return this.inFlight || this._state !== 'ready';
   }
 
+  getDiagnostics(): WorkerDiagnosticsSnapshot {
+    return {
+      state: this._state,
+      generation: this._generation,
+      runtimeVersion: MEDIAPIPE_TASKS_VISION_VERSION,
+      wasmUrl: this.wasmUrl,
+      modelUrl: this.modelUrl,
+      delegateRequested: this._delegateRequested,
+      delegateUsed: this._delegateUsed,
+      framesReceived: this.framesReceived,
+      framesProcessed: this.framesProcessed,
+      framesDropped: this.framesDropped,
+      lastInferenceEpochMs: this.lastInferenceEpochMs,
+      lastStatusDetail: this.lastStatusDetail,
+      lastError: this.lastError,
+      lastErrorEpochMs: this.lastErrorEpochMs,
+    };
+  }
+
   async initialize(config: {
     wasmBaseUrl: string;
     handModelUrl: string;
@@ -45,11 +102,27 @@ export class VisionWorkerClient implements IVisionWorker {
   }): Promise<void> {
     this.dispose();
 
+    const myGen = ++this._generation;
+    const resolvedWasmUrl = resolveAssetUrl(config.wasmBaseUrl);
+    const resolvedModelUrl = resolveAssetUrl(config.handModelUrl);
+
+    this.wasmUrl = resolvedWasmUrl;
+    this.modelUrl = resolvedModelUrl;
+    this._delegateRequested = config.delegate;
+    this._delegateUsed = null;
+    this.lastError = null;
+    this.lastErrorEpochMs = null;
+    this.framesReceived = 0;
+    this.framesProcessed = 0;
+    this.framesDropped = 0;
+    this.inFlight = false;
+
     this.worker = new Worker(new URL('./handTracking.worker.ts', import.meta.url), {
       type: 'module',
     });
     this._state = 'loading-model';
-    this.inFlight = false;
+    this.lastStatusDetail = 'Inicializando VisionWorker...';
+    this.statusListeners.forEach((l) => l(this._state, this.lastStatusDetail ?? undefined));
 
     return new Promise<void>((resolve, reject) => {
       if (!this.worker) {
@@ -58,48 +131,93 @@ export class VisionWorkerClient implements IVisionWorker {
       }
 
       let settled = false;
+      const timer = setTimeout(() => {
+        if (settled || myGen !== this._generation) return;
+        settled = true;
+        this._state = 'error';
+        const message = `Timeout (${this.initTimeoutMs}ms) ao inicializar MediaPipe HandLandmarker.`;
+        this.lastError = message;
+        this.lastErrorEpochMs = sharedClock.nowEpochMs();
+        this.lastStatusDetail = message;
+        this.errorListeners.forEach((l) => l({ message, recoverable: true }));
+        this.statusListeners.forEach((l) => l('error', message));
+        reject(new Error(message));
+      }, this.initTimeoutMs);
+
+      const finishOk = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+
+      const finishErr = (message: string) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error(message));
+      };
 
       this.worker.onmessage = (event: MessageEvent<VisionWorkerOutboundMessage>) => {
+        if (myGen !== this._generation) return;
         const msg = event.data;
+
         if (msg.type === 'STATUS') {
           this._state = msg.state;
           if (msg.delegateUsed) this._delegateUsed = msg.delegateUsed;
+          if (msg.detail) this.lastStatusDetail = msg.detail;
           this.statusListeners.forEach((l) => l(msg.state, msg.detail));
-          if (!settled && msg.state === 'ready') {
-            settled = true;
-            resolve();
-          } else if (!settled && msg.state === 'error') {
-            settled = true;
-            reject(new Error(msg.detail ?? 'Worker entrou em estado de erro durante INIT.'));
+          if (msg.state === 'ready') {
+            finishOk();
+          } else if (msg.state === 'error') {
+            const detail = msg.detail ?? this.lastError ?? 'Worker entrou em estado de erro durante INIT.';
+            this.lastError = detail;
+            this.lastErrorEpochMs = sharedClock.nowEpochMs();
+            finishErr(detail);
           }
         } else if (msg.type === 'RESULT') {
           this.inFlight = false;
+          this.framesProcessed++;
+          this.lastInferenceEpochMs = msg.payload.inferenceEndEpochMs;
           this.resultListeners.forEach((l) => l(msg.payload));
         } else if (msg.type === 'ERROR') {
           this.inFlight = false;
+          this.lastError = msg.message;
+          this.lastErrorEpochMs = sharedClock.nowEpochMs();
           this.errorListeners.forEach((l) => l({ message: msg.message, recoverable: msg.recoverable }));
           if (!settled) {
-            settled = true;
-            reject(new Error(msg.message));
+            this._state = 'error';
+            finishErr(msg.message);
           }
         }
       };
 
       this.worker.onerror = (ev) => {
+        if (myGen !== this._generation) return;
         this.inFlight = false;
         this._state = 'error';
-        const message = ev.message || 'Erro fatal no VisionWorker.';
+        const message = ev.message || 'Erro fatal no VisionWorker (script/CORS/syntax).';
+        this.lastError = message;
+        this.lastErrorEpochMs = sharedClock.nowEpochMs();
+        this.lastStatusDetail = message;
         this.errorListeners.forEach((l) => l({ message, recoverable: false }));
-        if (!settled) {
-          settled = true;
-          reject(new Error(message));
-        }
+        this.statusListeners.forEach((l) => l('error', message));
+        finishErr(message);
+      };
+
+      this.worker.onmessageerror = () => {
+        if (myGen !== this._generation) return;
+        this.inFlight = false;
+        const message = 'Erro de desserialização na mensagem do VisionWorker.';
+        this.lastError = message;
+        this.lastErrorEpochMs = sharedClock.nowEpochMs();
+        this.errorListeners.forEach((l) => l({ message, recoverable: true }));
       };
 
       const initMsg: VisionWorkerInboundMessage = {
         type: 'INIT',
-        wasmBaseUrl: config.wasmBaseUrl,
-        handModelUrl: config.handModelUrl,
+        wasmBaseUrl: resolvedWasmUrl,
+        handModelUrl: resolvedModelUrl,
         numHands: config.numHands,
         delegate: config.delegate,
       };
@@ -112,10 +230,12 @@ export class VisionWorkerClient implements IVisionWorker {
     meta: { frameId: number; width: number; height: number; browserFrameAcquiredEpochMs: number }
   ): boolean {
     if (!this.worker || this.inFlight || this._state !== 'ready') {
+      this.framesDropped++;
       bitmap.close();
       return false;
     }
 
+    this.framesReceived++;
     this.inFlight = true;
     const msg: VisionWorkerInboundMessage = {
       type: 'PROCESS_FRAME',
@@ -131,6 +251,7 @@ export class VisionWorkerClient implements IVisionWorker {
       return true;
     } catch {
       this.inFlight = false;
+      this.framesDropped++;
       bitmap.close();
       return false;
     }
@@ -152,6 +273,7 @@ export class VisionWorkerClient implements IVisionWorker {
   }
 
   dispose(): void {
+    this._generation++;
     if (this.worker) {
       try {
         this.worker.postMessage({ type: 'DISPOSE' } satisfies VisionWorkerInboundMessage);

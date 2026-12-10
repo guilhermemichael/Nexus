@@ -2,11 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import type {
   GestureStateSnapshot,
   NexusEventLogItem,
-  SensorStatusSnapshot,
-  TelemetrySnapshot,
 } from '@core/contracts';
+import type { LiveDiagnosticsSnapshot } from '@core/diagnostics/LiveDiagnostics';
 import { ManipulationStage, type LabViewMode } from '../perception-lab/ManipulationStage';
 import type { NexusSessionController } from './NexusSessionController';
+import { LiveDiagnosticsPanel } from './LiveDiagnosticsPanel';
 
 const VIEW_MODES: readonly { id: LabViewMode; label: string }[] = [
   { id: 'HYBRID', label: 'HYBRID' },
@@ -17,15 +17,21 @@ const VIEW_MODES: readonly { id: LabViewMode; label: string }[] = [
   { id: 'TEST_PLAYBACK', label: 'TEST PLAYBACK' },
 ];
 
-const WEBCAM_VALIDATION_STEPS = [
-  '1 mão (21 landmarks alinhados)',
-  '2 mãos simultâneas (42 landmarks)',
-  'Espelhamento e lateralidade corretos',
-  'PINCH / OPEN_PALM / POINT',
-  'TWO_HAND_SCALE e TWO_HAND_ROTATE',
-  'Perda + recuperação de tracking',
-  'Desligamento seguro da câmera',
-  'Alternância Webcam ↔ Test Playback',
+const HUMAN_TESTS = [
+  'H01 Camera Init',
+  'H02 Single Hand (21)',
+  'H03 Two Hands (42)',
+  'H04 Spatial Coverage',
+  'H05 Distance Variation',
+  'H06 Handedness',
+  'H07 Pinch',
+  'H08 Point',
+  'H09 Open Palm',
+  'H10 Grab & Release',
+  'H11 Swipe',
+  'H12 Two-Hand Scale',
+  'H13 Two-Hand Rotate',
+  'H14 Tracking Loss',
 ];
 
 interface NexusPerceptionLabProps {
@@ -39,8 +45,10 @@ export const NexusPerceptionLab: React.FC<NexusPerceptionLabProps> = ({ session 
   const [mode, setMode] = useState<LabViewMode>('HYBRID');
   const modeRef = useRef<LabViewMode>('HYBRID');
   const [inspectorOpen, setInspectorOpen] = useState(true);
-  const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
-  const [sensorStatus, setSensorStatus] = useState<SensorStatusSnapshot>(session.getSensorStatus());
+  const [inspectorTab, setInspectorTab] = useState<'diagnostics' | 'gestures'>('diagnostics');
+  const [diagnostics, setDiagnostics] = useState<LiveDiagnosticsSnapshot>(() =>
+    session.getLiveDiagnostics()
+  );
   const [gestures, setGestures] = useState<readonly GestureStateSnapshot[]>([]);
   const [eventLog, setEventLog] = useState<readonly NexusEventLogItem[]>([]);
 
@@ -53,7 +61,6 @@ export const NexusPerceptionLab: React.FC<NexusPerceptionLabProps> = ({ session 
       stageRef.current.handleGestureEvent(evt);
     });
     const unsubSensor = session.core.events.on('sensor:status', (snap) => {
-      setSensorStatus(snap);
       if (!snap.cameraActive && !session.testPlaybackActive) {
         stageRef.current.clearInteractionState();
       }
@@ -101,11 +108,10 @@ export const NexusPerceptionLab: React.FC<NexusPerceptionLabProps> = ({ session 
     rafId = requestAnimationFrame(renderLoop);
 
     const uiTimer = setInterval(() => {
-      setTelemetry(session.core.telemetry.getSnapshot());
-      setSensorStatus(session.getSensorStatus());
+      setDiagnostics(session.getLiveDiagnostics());
       setGestures(session.interaction.getGestureSnapshots());
-      setEventLog(session.core.events.getRecentEvents(12));
-    }, 100);
+      setEventLog(session.core.events.getRecentEvents(14));
+    }, 125);
 
     return () => {
       cancelAnimationFrame(rafId);
@@ -115,9 +121,6 @@ export const NexusPerceptionLab: React.FC<NexusPerceptionLabProps> = ({ session 
       stageRef.current.clearInteractionState();
     };
   }, [session]);
-
-  const fmt = (v: number | null | undefined, suffix = '') =>
-    v === null || v === undefined || !Number.isFinite(v) ? 'N/A' : `${v.toFixed(1)}${suffix}`;
 
   return (
     <div className={`nexus-main ${inspectorOpen ? '' : 'inspector-collapsed'}`}>
@@ -144,19 +147,29 @@ export const NexusPerceptionLab: React.FC<NexusPerceptionLabProps> = ({ session 
         </div>
 
         <div className="nexus-section">
-          <div className="nexus-section-title">Ações do Laboratório</div>
+          <div className="nexus-section-title">Ações Rápidas</div>
+          <button
+            className="nexus-btn primary"
+            onClick={() => void session.reinitializePipeline()}
+          >
+            Reinicializar Câmera + MediaPipe
+          </button>
           <button className="nexus-btn" onClick={() => stageRef.current.resetArtifact()}>
             Restaurar Artefato 2D
           </button>
           <button className="nexus-btn" onClick={() => setInspectorOpen((v) => !v)}>
-            {inspectorOpen ? 'Recolher Inspetor' : 'Abrir Inspetor'}
+            {inspectorOpen ? 'Recolher Diagnósticos' : 'Abrir Diagnósticos'}
           </button>
         </div>
 
         <div className="nexus-section">
-          <div className="nexus-section-title">Checklist Webcam Física</div>
-          {WEBCAM_VALIDATION_STEPS.map((step) => (
-            <div className="nexus-mono" key={step} style={{ color: 'var(--nexus-muted)', fontSize: 10 }}>
+          <div className="nexus-section-title">Protocolo Humano (H01–H14)</div>
+          {HUMAN_TESTS.map((step) => (
+            <div
+              className="nexus-mono"
+              key={step}
+              style={{ color: 'var(--nexus-muted)', fontSize: 10 }}
+            >
               [ ] {step}
             </div>
           ))}
@@ -165,119 +178,89 @@ export const NexusPerceptionLab: React.FC<NexusPerceptionLabProps> = ({ session 
 
       <main className="nexus-viewport-wrap">
         <canvas ref={canvasRef} className="nexus-canvas" />
+        <div className="nexus-viewport-hud-top">
+          <div className="nexus-hud-chip">
+            <span style={{ color: 'var(--nexus-cyan)' }}>◈</span>
+            <span>PERCEPTION LAB • {mode}</span>
+          </div>
+          <div
+            className={`nexus-hud-chip ${
+              diagnostics.sourceDisplayLabel === 'LIVE WEBCAM'
+                ? 'live'
+                : diagnostics.sourceDisplayLabel === 'TEST PLAYBACK'
+                  ? 'playback'
+                  : ''
+            }`}
+          >
+            FONTE: {diagnostics.sourceDisplayLabel} • PIPELINE: {diagnostics.overallStatus}
+          </div>
+        </div>
       </main>
 
       {inspectorOpen && (
         <aside className="nexus-inspector">
-          <div className="nexus-section">
-            <div className="nexus-section-title">Performance Monitor (Real)</div>
-            <div className="nexus-kv">
-              <span>Fonte</span>
-              <strong>{telemetry?.telemetrySource ?? 'none'}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Render FPS</span>
-              <strong>{fmt(telemetry?.renderFps)}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Inference FPS</span>
-              <strong>{fmt(telemetry?.inferenceFps)}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Inference Time</span>
-              <strong>{fmt(telemetry?.inferenceTimeMs, ' ms')}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Internal Fusion/FSM</span>
-              <strong>{fmt(telemetry?.internalProcessingLatencyMs, ' ms')}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Frame→Interaction</span>
-              <strong>{fmt(telemetry?.browserFrameToInteractionLatencyMs, ' ms')}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Funil (Cap/Sub/Drop/Val)</span>
-              <strong>
-                {telemetry
-                  ? `${telemetry.funnel.captured}/${telemetry.funnel.submitted}/${telemetry.funnel.droppedByScheduler}/${telemetry.funnel.valid}`
-                  : '0/0/0/0'}
-              </strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Worker / Delegate</span>
-              <strong>
-                {telemetry ? `${telemetry.workerState} (${telemetry.delegateUsed ?? 'N/A'})` : 'idle'}
-              </strong>
-            </div>
+          <div className="nexus-btn-row">
+            <button
+              className={`nexus-btn ${inspectorTab === 'diagnostics' ? 'active' : ''}`}
+              onClick={() => setInspectorTab('diagnostics')}
+            >
+              Live Diagnostics & Calib.
+            </button>
+            <button
+              className={`nexus-btn ${inspectorTab === 'gestures' ? 'active' : ''}`}
+              onClick={() => setInspectorTab('gestures')}
+            >
+              Gestos & Eventos
+            </button>
           </div>
 
-          <div className="nexus-section">
-            <div className="nexus-section-title">Sensor Inspector & Privacidade</div>
-            <div className="nexus-kv">
-              <span>Processamento</span>
-              <strong>100% LOCAL</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Webcam</span>
-              <strong>{sensorStatus.cameraActive ? 'ATIVA' : sensorStatus.cameraPhase}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Permissão</span>
-              <strong>{sensorStatus.cameraPermission}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Sensores Solicitados</span>
-              <strong>{telemetry?.requestedSensors.join(', ') || 'nenhum'}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Sensores Efetivos</span>
-              <strong>{telemetry?.activeSensors.join(', ') || 'nenhum'}</strong>
-            </div>
-            <div className="nexus-kv">
-              <span>Mãos / Landmarks</span>
-              <strong>
-                {telemetry ? `${telemetry.handsDetected} / ${telemetry.landmarksCount}` : '0 / 0'}
-              </strong>
-            </div>
-          </div>
-
-          <div className="nexus-section">
-            <div className="nexus-section-title">Gesture Inspector (FSM)</div>
-            {gestures
-              .filter((g) => g.fsmState !== 'IDLE' || g.score > 0.25)
-              .slice(0, 8)
-              .map((g) => (
-                <div className="nexus-kv" key={`${g.hand}-${g.type}`}>
-                  <span>
-                    {g.type} ({g.hand})
-                  </span>
-                  <strong style={{ color: g.fsmState === 'ACTIVE' ? 'var(--nexus-cyan)' : undefined }}>
-                    {g.fsmState} {g.score.toFixed(2)}
-                  </strong>
-                </div>
-              ))}
-            {gestures.every((g) => g.fsmState === 'IDLE' && g.score <= 0.25) && (
-              <div className="nexus-mono" style={{ color: 'var(--nexus-muted)' }}>
-                Nenhum gesto ativo.
+          {inspectorTab === 'diagnostics' ? (
+            <LiveDiagnosticsPanel session={session} diagnostics={diagnostics} />
+          ) : (
+            <>
+              <div className="nexus-section">
+                <div className="nexus-section-title">Gesture Inspector (FSM)</div>
+                {gestures
+                  .filter((g) => g.fsmState !== 'IDLE' || g.score > 0.2)
+                  .slice(0, 10)
+                  .map((g) => (
+                    <div className="nexus-kv" key={`${g.hand}-${g.type}`}>
+                      <span>
+                        {g.type} ({g.hand})
+                      </span>
+                      <strong
+                        style={{
+                          color: g.fsmState === 'ACTIVE' ? 'var(--nexus-cyan)' : undefined,
+                        }}
+                      >
+                        {g.fsmState} {g.score.toFixed(2)}
+                      </strong>
+                    </div>
+                  ))}
+                {gestures.every((g) => g.fsmState === 'IDLE' && g.score <= 0.2) && (
+                  <div className="nexus-mono" style={{ color: 'var(--nexus-muted)' }}>
+                    Nenhum gesto ativo.
+                  </div>
+                )}
               </div>
-            )}
-          </div>
 
-          <div className="nexus-section">
-            <div className="nexus-section-title">Event Console</div>
-            {eventLog
-              .slice(-6)
-              .reverse()
-              .map((ev) => (
-                <div
-                  className="nexus-mono"
-                  key={ev.id}
-                  style={{ color: 'var(--nexus-muted)', wordBreak: 'break-word' }}
-                >
-                  [{ev.type}]
-                </div>
-              ))}
-          </div>
+              <div className="nexus-section">
+                <div className="nexus-section-title">Event Console</div>
+                {eventLog
+                  .slice(-10)
+                  .reverse()
+                  .map((ev) => (
+                    <div
+                      className="nexus-mono"
+                      key={ev.id}
+                      style={{ color: 'var(--nexus-muted)', wordBreak: 'break-word' }}
+                    >
+                      [{ev.type}]
+                    </div>
+                  ))}
+              </div>
+            </>
+          )}
         </aside>
       )}
     </div>

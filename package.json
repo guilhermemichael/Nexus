@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "sync:mediapipe": "node scripts/sync-mediapipe-assets.mjs",
+    "dev": "node scripts/sync-mediapipe-assets.mjs && vite",
+    "build": "node scripts/sync-mediapipe-assets.mjs && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
