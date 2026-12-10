@@ -1,8 +1,12 @@
 node_modules/
 dist/
 coverage/
+.vercel/
 .env
-.env.local
+.env.*
 *.log
+*.mp4
+*.webm
+diagnostics-exports/
 .DS_Store
 Thumbs.db

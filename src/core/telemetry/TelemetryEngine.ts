@@ -4,6 +4,7 @@ import type {
   SensorModality,
   TelemetryEngine as ITelemetryEngine,
   TelemetrySnapshot,
+  TelemetrySource,
   WorkerLifecycleState,
 } from '../contracts';
 import { sharedClock } from '../time/Clock';
@@ -57,6 +58,7 @@ const DEFAULT_SENSOR_STATES: Record<SensorModality, SensorLifecycleState> = {
 
 export class TelemetryEngine implements ITelemetryEngine {
   private readonly renderFrameTime = new RollingAverage(30);
+  private readonly physicsStepTime = new RollingAverage(30);
   private readonly inferenceInterval = new RollingAverage(20);
   private readonly inferenceTime = new RollingAverage(20);
   private readonly internalProcessingLatency = new RollingAverage(20);
@@ -64,7 +66,9 @@ export class TelemetryEngine implements ITelemetryEngine {
 
   private readonly metricTtlMs: number;
   private lastRenderSampleEpochMs: number | null = null;
+  private lastPhysicsSampleEpochMs: number | null = null;
   private lastInferenceSampleEpochMs: number | null = null;
+  private telemetrySource: TelemetrySource = 'none';
 
   private framesCaptured = 0;
   private framesSubmitted = 0;
@@ -95,6 +99,17 @@ export class TelemetryEngine implements ITelemetryEngine {
       this.renderFrameTime.push(frameTimeMs);
       this.lastRenderSampleEpochMs = nowEpochMs;
     }
+  }
+
+  recordPhysicsStep(stepTimeMs: number, nowEpochMs = sharedClock.nowEpochMs()): void {
+    if (Number.isFinite(stepTimeMs) && stepTimeMs >= 0 && stepTimeMs < 5000) {
+      this.physicsStepTime.push(stepTimeMs);
+      this.lastPhysicsSampleEpochMs = nowEpochMs;
+    }
+  }
+
+  setTelemetrySource(source: TelemetrySource): void {
+    this.telemetrySource = source;
   }
 
   recordFrameCaptured(): void {
@@ -178,6 +193,10 @@ export class TelemetryEngine implements ITelemetryEngine {
       this.lastRenderSampleEpochMs === null ||
       nowEpochMs - this.lastRenderSampleEpochMs > this.metricTtlMs;
 
+    const physicsExpired =
+      this.lastPhysicsSampleEpochMs === null ||
+      nowEpochMs - this.lastPhysicsSampleEpochMs > this.metricTtlMs;
+
     const inferenceExpired =
       this.lastInferenceSampleEpochMs === null ||
       nowEpochMs - this.lastInferenceSampleEpochMs > this.metricTtlMs;
@@ -191,8 +210,10 @@ export class TelemetryEngine implements ITelemetryEngine {
 
     return {
       timestampEpochMs: nowEpochMs,
+      telemetrySource: inferenceExpired ? 'none' : this.telemetrySource,
       renderFps: avgFrameTime && avgFrameTime > 0 ? 1000 / avgFrameTime : null,
       frameTimeMs: avgFrameTime,
+      physicsStepTimeMs: physicsExpired ? null : this.physicsStepTime.average(),
       inferenceFps: avgInfInterval && avgInfInterval > 0 ? 1000 / avgInfInterval : null,
       inferenceTimeMs: inferenceExpired ? null : this.inferenceTime.average(),
       internalProcessingLatencyMs: inferenceExpired
@@ -227,12 +248,15 @@ export class TelemetryEngine implements ITelemetryEngine {
 
   reset(): void {
     this.renderFrameTime.reset();
+    this.physicsStepTime.reset();
     this.inferenceInterval.reset();
     this.inferenceTime.reset();
     this.internalProcessingLatency.reset();
     this.browserToInteractionLatency.reset();
     this.lastRenderSampleEpochMs = null;
+    this.lastPhysicsSampleEpochMs = null;
     this.lastInferenceSampleEpochMs = null;
+    this.telemetrySource = 'none';
     this.framesCaptured = 0;
     this.framesSubmitted = 0;
     this.framesDroppedByScheduler = 0;

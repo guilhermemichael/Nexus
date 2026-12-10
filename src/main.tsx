@@ -1,10 +1,10 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { NexusApplicationShell } from './ui/NexusApplicationShell';
 import './styles/nexus.css';
-import { NexusPerceptionLab } from './ui/NexusPerceptionLab';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <NexusPerceptionLab />
+    <NexusApplicationShell />
   </React.StrictMode>
 );

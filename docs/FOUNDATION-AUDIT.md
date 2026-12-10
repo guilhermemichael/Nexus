@@ -39,3 +39,12 @@ Este documento consolida todas as falhas reproduzidas nas auditorias externas e 
 | 16 | `InteractionEngine.ts` | `TS7053` em `tsc --noEmit` ao indexar `signals[gType]` porque `SINGLE_HAND_GESTURES` estava tipado como `GestureType[]` | Criado `SingleHandGestureType` e estreitados `SINGLE_HAND_GESTURES`, `exclusiveGroup` e `dominantActive` |
 | 17 | `TestPlaybackProvider.ts` + `NexusPerceptionLab.tsx` | Trocar modo visual (ex.: `SKELETON`) durante `Test Playback` dessincronizava o botão de parada (dependia de `mode === 'TEST_PLAYBACK'`) | Adicionado `isRunning()` em `TestPlaybackProvider` e estado `testPlaybackActive` dedicado na UI |
 | 18 | `NexusPerceptionLab.tsx` | `clearLiveInteraction()` não resetava o `SensorFusionEngine`, podendo manter slots/filtros residuais na troca entre playback e câmera | Adicionado `fusionRef.current?.reset()` em `clearLiveInteraction()` |
+
+## 5. Achados da Validação Operation ASCENSION (Ciclo de Vida, Browser & Performance)
+
+| # | Componente | Falha Identificada | Correção Aplicada |
+| --- | --- | --- | --- |
+| 19 | `NexusCore.ts` | `dispose()` durante `activatePlugin()` assíncrono podia deixar ações/plugin em estado inconsistente | Guarda geracional `activationGen` + rastreamento de `pendingPluginId` com rollback garantido |
+| 20 | `PhysicsPlaygroundModule.ts` | `ResourceLifecycle` único marcado como `disposed` em `onDeactivate()` impedia reativação ao voltar do Perception Lab | Substituído por `activeSessionLifecycle` recriado em `onActivate()` e `ExperienceController.deactivateActive()` preservando experiências inicializadas |
+| 21 | `NexusApplicationShell.tsx` | **React 19 StrictMode** descartava `NexusSessionController` criado em `useRef` durante render e reutilizava a instância já descartada na 2ª montagem (canvas preto + ações não registradas) | Instanciação e descarte de `NexusSessionController` movidos para dentro de `useEffect` com estado React |
+| 22 | `MaterialRegistry.ts` + `SpatialRenderer.ts` | `MeshPhysicalMaterial.transmission: 0.68` ativo em `balanced` disparava 2º render pass completo, limitando `Object Manipulation` a `10.0 FPS (100 ms)` | `transmission` multi-pass restrito a `ultra`; vidro físico single-pass com `clearcoat: 1.0` nos demais perfis elevou o FPS medido para **`60.0 FPS (16.7 ms)`** |

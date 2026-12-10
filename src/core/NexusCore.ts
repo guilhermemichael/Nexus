@@ -25,6 +25,8 @@ export class NexusCore implements INexusCore {
   private readonly performanceManager: PerformanceManager;
   private readonly plugins = new Map<string, ExperiencePlugin>();
   private activePluginId: string | null = null;
+  private pendingPluginId: string | null = null;
+  private activationGen = 0;
   private lifecycleState: CoreLifecycleState = 'idle';
 
   private fusionEngine: SensorFusionEngine | null = null;
@@ -66,6 +68,10 @@ export class NexusCore implements INexusCore {
     return this.lifecycleState;
   }
 
+  private isDisposed(): boolean {
+    return this.lifecycleState === 'disposed';
+  }
+
   getPerformanceProfile(): PerformanceProfile {
     return this.performanceManager.getProfile();
   }
@@ -104,8 +110,10 @@ export class NexusCore implements INexusCore {
     }
     if (this.activePluginId === pluginId) return;
 
+    const myGen = ++this.activationGen;
     const previousId = this.activePluginId;
     this.lifecycleState = 'activating';
+    this.pendingPluginId = pluginId;
 
     try {
       if (previousId) {
@@ -127,16 +135,35 @@ export class NexusCore implements INexusCore {
         this.activePluginId = null;
       }
 
+      if (this.isDisposed() || myGen !== this.activationGen) {
+        return;
+      }
+
       await next.onActivate?.(this);
 
+      // Proteção contra dispose() ou invalidação geracional durante onActivate() assíncrono
+      if (this.isDisposed() || myGen !== this.activationGen) {
+        this.actions.unregisterByModule(pluginId);
+        try {
+          await next.onDeactivate?.(this);
+        } catch {
+          // rollback seguro pós-descarte
+        }
+        return;
+      }
+
+      this.pendingPluginId = null;
       this.activePluginId = pluginId;
       this.lifecycleState = 'active';
       this.telemetry.setRequestedSensors(next.requiredSensors);
       this.events.emit('module:changed', { previousId, activeId: pluginId });
     } catch (err) {
+      this.pendingPluginId = null;
       this.actions.unregisterByModule(pluginId);
       this.activePluginId = null;
-      this.lifecycleState = 'idle';
+      if (!this.isDisposed()) {
+        this.lifecycleState = 'idle';
+      }
       this.telemetry.setRequestedSensors([]);
       this.events.emit('system:error', {
         source: `Plugin.onActivate(${pluginId})`,
@@ -243,6 +270,7 @@ export class NexusCore implements INexusCore {
       internalEnd - raw.browserFrameAcquiredEpochMs
     );
 
+    this.telemetry.setTelemetrySource(isTestPlayback ? 'test-playback' : 'live-webcam');
     if (!isTestPlayback) {
       this.telemetry.setSensorState('hands', 'producing');
     }
@@ -301,8 +329,14 @@ export class NexusCore implements INexusCore {
 
   async dispose(): Promise<void> {
     if (this.lifecycleState === 'disposed') return;
-    const prevPluginId = this.activePluginId;
+    this.activationGen++;
+    const toCleanup = new Set<string>();
+    if (this.activePluginId) toCleanup.add(this.activePluginId);
+    if (this.pendingPluginId) toCleanup.add(this.pendingPluginId);
+
     this.lifecycleState = 'disposed';
+    this.activePluginId = null;
+    this.pendingPluginId = null;
 
     try {
       const cancelled = this.interactionEngine?.cancelAll(
@@ -314,14 +348,13 @@ export class NexusCore implements INexusCore {
       // ignora durante shutdown
     }
 
-    if (prevPluginId) {
-      this.actions.unregisterByModule(prevPluginId);
+    for (const pid of toCleanup) {
+      this.actions.unregisterByModule(pid);
       try {
-        await this.plugins.get(prevPluginId)?.onDeactivate?.(this);
+        await this.plugins.get(pid)?.onDeactivate?.(this);
       } catch {
         // garante continuidade do shutdown mesmo sob exceção no plugin
       }
-      this.activePluginId = null;
     }
 
     try {
